@@ -1,94 +1,54 @@
-"""
-Este módulo recebe uma saída do meu programa de coocorrência
-e reformata ele de maneira a separar os módulos de cluster em
-módulos genes para cada replicon
-"""
-
-
 import argparse
-import os
-from collections import defaultdict
+import sys
 
+import igraph as ig
+import leidenalg as leiden
+import polars as pl
 from tqdm import tqdm
 
-
-def main():
-
-    parser = argparse.ArgumentParser()
-    parser.add_argument("-cd", type=str, help="Communities directory path")
-    parser.add_argument("-mi", type=str, help="Member Id path")
-    args = parser.parse_args()
-
-    # Dado um cluster, retorna os membros
-    cluster_map_by_rep = defaultdict(lambda: defaultdict(list))
-
-    # Dado um gene, retorna a qual cluster pertence
-    member_to_cluster = {}
-
-    with open(args.mi) as f:
-        next(f)
-        for line in f:
-            m, c = line.strip().split("\t")
-            c = int(c)
-
-            replicon, gene = m.split("_")
-
-            cluster_map_by_rep[c][replicon].append(int(gene))
-            member_to_cluster[m] = c
+def cut_edges(g: ig.Graph, cutoff: float) -> None:
+    edges_remove = g.es.select(weight_lt=cutoff)
+    g.delete_edges(edges_remove)
 
 
-    with os.scandir(args.cd) as entries:
 
-        entries = list(entries)
-        # Para cada arquivo de comunidade, cria um arquivo de módulo correspondente
-        for entry in tqdm(entries, desc="Processing community files"):            
-            modules = defaultdict(list)
-            output_path = entry.path.replace("communities", "modules", 1)
-            output_path = output_path.replace("com", "mod", 1)
-            
-            input_file = open(entry.path, "r", encoding="utf-8")
-            next(input_file) # Pula header
-                        
-            output_file =  open(output_path, "w", encoding="utf-8")
-            output_file.write("replicon\tgene\tcommunity_id\n")
+def df_to_graph(df: pl.DataFrame) -> ig.Graph:
 
+    colunas = df.columns
 
-            last_com_n = 0
-            for line in input_file:
+    edges = df.select(colunas[0], colunas[1]).rows()
+    weights = df.select(colunas[2]).to_series().to_list()
 
-                print(line)
-                replicon, gene_n, com_n = line.split("\t")
-                com_n = int(com_n.strip("\n"))
+    # Cria o grafo não direcionado
+    g = ig.Graph.TupleList(edges, weights=True, directed=False)
+    g.es["weight"] = weights
 
-                if com_n != last_com_n:
-                    for plasmid, genes in modules.items():
-                        for gene in genes:
-
-                            line = f"{plasmid}\t{gene}\t{last_com_n}\n"
-
-                            output_file.write(line)
-                            
-                    modules = defaultdict(list)
-                    last_com_n = com_n
-
-                gene = replicon+"_"+gene_n
-
-                cluster_n: int = member_to_cluster[gene]
-                cluster_genes: defaultdict[str,list] = cluster_map_by_rep[cluster_n]
-
-
-                for rep in cluster_genes:
-                    modules[rep].extend(cluster_genes[rep])
-
-            for replicon, genes in modules.items():
-                for gene in genes:
-
-                    line = f"{replicon}\t{gene}\t{last_com_n}\n"
-
-                    output_file.write(line)
+    return g
     
-            input_file.close()
-            output_file.close()
 
-if __name__ == "__main__":
-    main()
+def find_communities(g: ig.Graph, resolution: float, output_path: str, memberId: dict) -> None:
+
+
+    part = leiden.find_partition(
+        g,
+        leiden.RBConfigurationVertexPartition,
+        weights=g.es["weight"] if "weight" in g.es.attributes() else None,
+        resolution_parameter=resolution,
+    )
+
+    # Export
+    with open(f"{output_path}.tsv", "w", encoding="utf-8") as file:
+        file.write("id\tgene_n\tcommunity_n\n")
+
+        for i, community in enumerate(part):
+            ids = [g.vs[idx]["name"] for idx in community]
+            
+
+            for number in ids:
+
+                protein = memberId[number]
+
+                replicon, gene_n = protein.split("_")
+                file.write(f"{replicon}\t{gene_n}\t{i}\n")
+
+
