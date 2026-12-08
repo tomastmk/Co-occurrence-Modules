@@ -4,7 +4,6 @@ Script simples para predição de genes de procariotas de dados metagenômicos
 
 import subprocess
 from pathlib import Path
-import argparse
 import sys
 from multiprocessing.pool import ThreadPool
 

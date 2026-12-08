@@ -1,10 +1,6 @@
-import argparse
-import sys
-
 import igraph as ig
 import leidenalg as leiden
 import polars as pl
-from tqdm import tqdm
 
 def cut_edges(g: ig.Graph, cutoff: float) -> None:
     edges_remove = g.es.select(weight_lt=cutoff)
