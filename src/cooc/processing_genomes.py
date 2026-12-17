@@ -5,7 +5,6 @@ Script simples para predição de genes de procariotas de dados metagenômicos
 import subprocess
 from pathlib import Path
 import sys
-from multiprocessing.pool import ThreadPool
 
 from Bio import SeqIO, SeqRecord
 from pyrodigal import GeneFinder
@@ -40,7 +39,7 @@ SCRIPT_DIR = Path(__file__).parent / "scripts"
 
 
 def cluster_protein_families(
-    clust_type: str
+    clust_type: str,
     input_file: str,
     output_dir: str,
     mem_limit: str,
@@ -48,7 +47,7 @@ def cluster_protein_families(
     coverage: int,
     dmnd_db: str,
     temp_dir: str
-):
+) -> None:
 
     script = SCRIPT_DIR / "protein_clustering.sh"
 
@@ -68,4 +67,3 @@ def cluster_protein_families(
         check=True,
     )
 
-    return output_dir

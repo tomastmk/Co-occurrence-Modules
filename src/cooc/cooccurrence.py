@@ -1,13 +1,8 @@
 """A module for creating coocurence graph."""
 
-import argparse
-import sys
-import time
 from array import array
 from collections import defaultdict
-from functools import partial
-from math import exp, sqrt
-from multiprocessing import Pool
+from math import exp
 
 import polars as pl
 
@@ -24,29 +19,17 @@ def frequency(cluster_path: str, max_cluster: int):
     counts = array("I", [0]) * (max_cluster + 1)
 
     with open(cluster_path, encoding="utf-8") as file:
-        next(file) # jump header
+        next(file)  # jump header
 
         for line in file:
-            
+
             values = line.rstrip().split("\t", 1)[1]
-            
+
             for v in values.split(","):
-            
+
                 counts[int(v)] += 1
 
     return counts
-
-
-
-
-
-    frequency = calculate_frequency(args.o + "_cluster_sequence.tsv", n_clusters)
-
-
-    matrix = serializado(args.o + "_cluster_sequence.tsv", frequency, int(args.mg))
-
-    df = pairmetrics_to_polars(matrix, frequency)
-
 
 
 class PairMetrics:
@@ -110,19 +93,17 @@ def calculate_genome_cooccurrence(
     cooc_table: defaultdict[frozenset[int], PairMetrics] = defaultdict(PairMetrics)
     length: int = len(genome)
 
-
     for pos1, gene1 in enumerate(genome):
-        
-        lin_dist: int = 0  # Distância sem considerar circularidade do genoma
 
+        lin_dist: int = 0  # Distância sem considerar circularidade do genoma
 
         for pos2, gene2 in enumerate(genome[pos1 + 1 :]):
 
             if freq[gene1] < MIN_FREQ or freq[gene2] < MIN_FREQ:
                 continue  # Evita calcular pares com pouca frequência
-            
+
             if gene1 == gene2:
-                continue # Evita calcular pares da mesma família
+                continue  # Evita calcular pares da mesma família
 
             lin_dist += 1
 
@@ -142,8 +123,6 @@ def calculate_genome_cooccurrence(
 
         cooc_table[pair].cooccurrence_count += 1
         cooc_table[pair].sum_exp += exp(1 - dist)
-        cooc_table[pair].min_dist = None # Restarts count
+        cooc_table[pair].min_dist = None  # Restarts count
 
     return cooc_table
-
-

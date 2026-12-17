@@ -6,8 +6,9 @@ output_file=$3
 mem_limit=$4
 identity=$5
 coverage=$6
-dmnd_db=$"temp.dmnd"
-temp_dir=$""
+temp_dir=$7
+dmnd_db=$"temp_dir"/"dmnd_db.dmnd"
+
 
 diamond makedb --in $"input_fasta" --db $dmnd_db
 
