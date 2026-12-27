@@ -1,8 +1,15 @@
-from multiprocessing.pool import ThreadPool, Pool, imap
-from processing_genomes import predict_genes, cluster_protein_families
+from array import array
+from multiprocessing.pool import Pool, ThreadPool
 from pathlib import Path
-from Bio import SeqIO, SeqRecord
-from cooccurrence import PairMetrics, calculate_genome_cooccurrence
+
+from Bio import SeqIO
+from cooccurrence import calculate_genome_cooccurrence
+from processing_genomes import (
+    cluster_protein_families,
+    frequency,
+    predict_genes,
+    tsv_cluster_reader,
+)
 
 
 def run_pipeline(
@@ -54,6 +61,8 @@ def run_pipeline(
     )
 
     # Cooccurrence
-    with Pool(n_process) as pool:
+    n_clusters: int = tsv_cluster_reader(clustering_path, output_dir)
+    frequency_list: array = frequency(file, n_clusters)
 
+    with Pool(n_process) as pool:
         calculate_genome_cooccurrence(genome, freq, circular, min_freq)

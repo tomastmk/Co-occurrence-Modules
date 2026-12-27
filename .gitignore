@@ -43,7 +43,7 @@ outputs/
 tmp/
 temp/
 logs/
-
+tests/
 # ==========================
 # Local editor and OS files
 # ==========================
@@ -68,3 +68,6 @@ dist/
 # Pixi
 # ==========================
 .pixi/
+# pixi environments
+.pixi/*
+!.pixi/config.toml

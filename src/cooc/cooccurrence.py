@@ -1,128 +1,96 @@
 """A module for creating coocurence graph."""
 
-from array import array
-from collections import defaultdict
-from math import exp
+from pathlib import Path
 
 import polars as pl
 
 
-def frequency(cluster_path: str, max_cluster: int):
-    """Calcula frequência de cada família de genes.
-    Parameters
-    ----------
-    cluster_path : str
-        cluster_path
-    max_cluster : int
-        max_cluster
-    """
-    counts = array("I", [0]) * (max_cluster + 1)
+def tsv_cluster_reader(clustering_path: Path, output_path: Path, min_freq: int = 0):
 
-    with open(cluster_path, encoding="utf-8") as file:
-        next(file)  # jump header
+    # Numbering clusters and splitting genome and gene_n
+    clusters_lf: pl.LazyFrame = (
+        pl.scan_csv(clustering_path, separator="\t", has_header=True)
+        .with_columns(
+            (pl.col("centroid") != pl.col("centroid").shift())
+            .fill_null(True)
+            .cum_sum()
+            .alias("cluster_n")
+        )
+        .with_columns(
+            gene_n=(
+                pl.col("member")
+                .cast(pl.Utf8)
+                .str.replace(
+                    r"^.*_", ""
+                )  # Indo pela esquerda, tudo antes do primeiro underline
+                .cast(pl.Int64)
+            ),
+            plasmid_name=(
+                pl.col("member")
+                .cast(pl.Utf8)
+                .str.replace(
+                    r"_[^_]*$", ""
+                )  # Indo pela direita, tudo depois do primeiro underline
+                .cast(pl.Categorical)
+            ),
+        )
+    )
 
-        for line in file:
+    # Genes by genome
+    clusters_lf: pl.LazyFrame = clusters_lf.with_columns(
+        pl.col("plasmid_name").count().over(
+            "plasmid_name").alias("genes_by_genome")
+    )
 
-            values = line.rstrip().split("\t", 1)[1]
+    # Getting frequency of each cluster
+    clusters_size: pl.LazyFrame = clusters_lf.group_by(
+        "cluster_n", maintain_order=True
+    ).len()
 
-            for v in values.split(","):
+    # Filtering small clusters
+    min_freq_cluster: pl.LazyFrame = clusters_size.filter(
+        pl.col("len") >= min_freq)
 
-                counts[int(v)] += 1
+    cooc_lf = clusters_lf.join(
+        min_freq_cluster.select("cluster_n"), on="cluster_n", how="semi"
+    ).drop(["centroid", "member"])
 
-    return counts
+    # Cooccurrence calc
+    cooc_lf = cooc_lf.join(cooc_lf, on="plasmid_name", suffix="_2").filter(
+        pl.col("cluster_n") < pl.col("cluster_n_2")
+    )
 
+    cooc_lf = (
+        cooc_lf.with_columns(lin_dist=abs(
+            pl.col("gene_n") - pl.col("gene_n_2")))
+        .with_columns(
+            dist=(
+                pl.min_horizontal(
+                    pl.col("lin_dist"),
+                    abs(pl.col("lin_dist") - pl.col("genes_by_genome")),
+                )
+            )
+        )
+        .with_columns(exp_dist=(1 - pl.col("dist")).exp())
+    )
 
-class PairMetrics:
-    """
-    Classe criada representar uma sequência de valores para um determinado par
-    """
+    cooc_lf = (
+        cooc_lf.with_columns(lin_dist=abs(
+            pl.col("gene_n") - pl.col("gene_n_2")))
+        .with_columns(
+            dist=(
+                pl.min_horizontal(
+                    pl.col("lin_dist"),
+                    abs(pl.col("lin_dist") - pl.col("genes_by_genome")),
+                )
+            )
+        )
+        .with_columns(exp_dist=(1 - pl.col("dist")).exp())
+    )
+    cooc_lf.select(
+        ["plasmid_name", "cluster_n", "cluster_n_2", "dist", "gene_n", "gene_n_2"]
+    ).sink_csv(output_path, separator="\t", include_header=True)
+    result = cooc_lf.group_by("cluster_n", "cluster_n_2").agg(
+        pl.col("exp_dist").mean())
 
-    def __init__(self):
-        # Contagem de quantas genomas possuem o par de genes
-        self.cooccurrence_count: int = 0
-        # Menor distância entre os genes no genoma
-        self.min_dist: int = None
-        # Soma dos resultados da métrica de distância exponencial
-        self.sum_exp: float = 0
-
-    def add_dist(self, dist):
-        """Salva a distância fornecida somente se ele for menor que a anterior.
-
-        Parameters
-        ----------
-        dist :
-            distânica de genes
-        """
-        if self.min_dist is None or self.min_dist > dist:
-            self.min_dist = dist
-
-    def merge(self, other):
-        """Une dois objetos do tipo PairMetrics, somando seus atributos.
-
-        Parameters
-        ----------
-        other :
-            outro objeto do tipo PairMetrics
-        """
-        self.cooccurrence_count += other.cooccurrence_count
-        self.sum_exp += other.sum_exp
-
-
-def calculate_genome_cooccurrence(
-    genome: list[int],
-    freq: list[int],
-    circular: bool = True,
-    MIN_FREQ: int = 0,
-):
-    """Calcula a coocorrência de ints em uma lista de ints.
-
-    Parameters
-    ----------
-    genome : list[int]
-        genome
-    max_dist : int
-        Distância máxima para considerar vizinhos
-    freq : list[int]
-        Lista com frequência total de cada int
-    circular : bool
-        Se a lista é circular ou não
-    MIN_FREQ : int
-        Valor mínimo de frequência para considerar coocorrência
-    """
-
-    cooc_table: defaultdict[frozenset[int], PairMetrics] = defaultdict(PairMetrics)
-    length: int = len(genome)
-
-    for pos1, gene1 in enumerate(genome):
-
-        lin_dist: int = 0  # Distância sem considerar circularidade do genoma
-
-        for pos2, gene2 in enumerate(genome[pos1 + 1 :]):
-
-            if freq[gene1] < MIN_FREQ or freq[gene2] < MIN_FREQ:
-                continue  # Evita calcular pares com pouca frequência
-
-            if gene1 == gene2:
-                continue  # Evita calcular pares da mesma família
-
-            lin_dist += 1
-
-            if circular:
-                dist: int = min(lin_dist, length - lin_dist)
-            else:
-                dist: int = lin_dist
-
-            pair_index: frozenset[int] = frozenset((gene1, gene2))
-            cooc_table[pair_index].add_dist(dist)
-
-    for pair in cooc_table:
-        dist = cooc_table[pair].min_dist
-
-        if dist is None:
-            continue  # Não coocorreu
-
-        cooc_table[pair].cooccurrence_count += 1
-        cooc_table[pair].sum_exp += exp(1 - dist)
-        cooc_table[pair].min_dist = None  # Restarts count
-
-    return cooc_table
+    result.sink_csv(output_path, separator="\t", include_header=True)
