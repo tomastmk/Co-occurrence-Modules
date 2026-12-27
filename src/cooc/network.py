@@ -1,50 +1,54 @@
+from pathlib import Path
+
 import igraph as ig
 import leidenalg as leiden
 import polars as pl
 
-def cut_edges(g: ig.Graph, cutoff: float) -> None:
-    edges_remove = g.es.select(weight_lt=cutoff)
-    g.delete_edges(edges_remove)
+
+def cut_edges(lf: pl.LazyFrame, cutoff: float) -> pl.LazyFrame:
+    return lf.filter(pl.col("exp_dist") >= cutoff)
 
 
+def df_to_graph(graph_path: Path, cutoff: float) -> ig.Graph:
 
-def df_to_graph(df: pl.DataFrame) -> ig.Graph:
+    graph_lf = pl.scan_csv(graph_path, has_header=True, delimiter="\t")
+    graph_lf = cut_edges(graph_lf, cutoff)
+    graph_df = graph_lf.collect()
 
-    colunas = df.columns
-
-    edges = df.select(colunas[0], colunas[1]).rows()
-    weights = df.select(colunas[2]).to_series().to_list()
+    edges = graph_df.select("cluster_n", "cluster_n_2").rows()
+    weights = graph_df.select("exp_dist").to_series().to_list()
 
     # Cria o grafo não direcionado
     g = ig.Graph.TupleList(edges, weights=True, directed=False)
     g.es["weight"] = weights
 
     return g
-    
-
-def find_communities(g: ig.Graph, resolution: float, output_path: str, memberId: dict) -> None:
 
 
-    part = leiden.find_partition(
+def find_communities(
+    g: ig.Graph, resolution: float, output_path: str, memberId: dict
+) -> leiden.VertexPartition.ModularityVertexPartition:
+
+    partitions = leiden.find_partition(
         g,
         leiden.RBConfigurationVertexPartition,
         weights=g.es["weight"] if "weight" in g.es.attributes() else None,
         resolution_parameter=resolution,
     )
 
-    # Export
-    with open(f"{output_path}.tsv", "w", encoding="utf-8") as file:
-        file.write("id\tgene_n\tcommunity_n\n")
+    return partitions
 
-        for i, community in enumerate(part):
+
+def export_communities(
+    g: ig.Graph,
+    communities: leiden.VertexPartition.ModularityVertexPartition,
+    output_path: Path,
+) -> None:
+    with open(output_path, "w", encoding="utf-8") as file:
+        file.write("cluster_n\tcommunity_n\n")
+
+        for community_n, community in enumerate(communities):
             ids = [g.vs[idx]["name"] for idx in community]
-            
 
-            for number in ids:
-
-                protein = memberId[number]
-
-                replicon, gene_n = protein.split("_")
-                file.write(f"{replicon}\t{gene_n}\t{i}\n")
-
-
+            file.writelines(
+                f"{cluster_n}\t{community_n}\n" for cluster_n in ids)

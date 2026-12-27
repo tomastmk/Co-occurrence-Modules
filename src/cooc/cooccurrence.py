@@ -5,7 +5,7 @@ from pathlib import Path
 import polars as pl
 
 
-def tsv_cluster_reader(clustering_path: Path, output_path: Path, min_freq: int = 0):
+def cooc_graph(clustering_path: Path, output_path: Path, min_freq: int = 0):
 
     # Numbering clusters and splitting genome and gene_n
     clusters_lf: pl.LazyFrame = (
@@ -94,3 +94,5 @@ def tsv_cluster_reader(clustering_path: Path, output_path: Path, min_freq: int =
         pl.col("exp_dist").mean())
 
     result.sink_csv(output_path, separator="\t", include_header=True)
+
+
